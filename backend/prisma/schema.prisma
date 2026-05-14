@@ -1,0 +1,333 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+enum ChatType {
+  PRIVATE
+  GROUP
+  CHANNEL
+  OFFICIAL
+}
+
+enum MessageType {
+  TEXT
+  IMAGE
+  VIDEO
+  AUDIO
+  VOICE
+  VIDEO_NOTE
+  DOCUMENT
+  SYSTEM
+}
+
+enum PrivacyVisibility {
+  EVERYONE
+  CONTACTS
+  NOBODY
+}
+
+enum MessageStatus {
+  SENDING
+  SENT
+  DELIVERED
+  READ
+}
+
+enum AttachmentType {
+  IMAGE
+  VIDEO
+  AUDIO
+  VOICE
+  VIDEO_NOTE
+  DOCUMENT
+}
+
+model User {
+  id           String   @id @default(cuid())
+  username     String   @unique
+  displayName  String
+  email        String   @unique
+  passwordHash String
+  bio          String?
+  avatarUrl    String?
+  statusText     String?
+  birthDate      DateTime?
+  language       String   @default("ru")
+  isVerified    Boolean  @default(false)
+  isAdmin       Boolean  @default(false)
+  isSystem      Boolean  @default(false)
+  isBanned      Boolean  @default(false)
+  bannedAt      DateTime?
+  bannedReason  String?
+  deletedAt     DateTime?
+  deletedReason String?
+  online        Boolean  @default(false)
+  lastSeen      DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  privacy      PrivacySettings?
+  memberships  ChatMember[]
+  sentMessages Message[]        @relation("SentMessages")
+  readReceipts ReadReceipt[]
+  reactions    MessageReaction[]
+  deletions    MessageDeletion[]
+  createdChats Chat[]           @relation("CreatedChats")
+  serviceCodes ServiceCode[]
+  accountAppeals AccountAppeal[] @relation("AccountAppeals")
+  resolvedAppeals AccountAppeal[] @relation("ResolvedAccountAppeals")
+
+  contactsOwner Contact[]       @relation("ContactsOwner")
+  contactsUser  Contact[]       @relation("ContactsUser")
+  blocksOwner   BlockedUser[]   @relation("BlocksOwner")
+  blocksUser    BlockedUser[]   @relation("BlocksUser")
+
+  @@index([username])
+  @@index([displayName])
+  @@index([online])
+}
+
+model PrivacySettings {
+  id                     String            @id @default(cuid())
+  userId                 String            @unique
+  onlineVisibility       PrivacyVisibility @default(EVERYONE)
+  lastSeenVisibility     PrivacyVisibility @default(EVERYONE)
+  profilePhotoVisibility PrivacyVisibility @default(EVERYONE)
+  emailVisibility        PrivacyVisibility @default(NOBODY)
+  birthDateVisibility    PrivacyVisibility @default(CONTACTS)
+  bioVisibility          PrivacyVisibility @default(EVERYONE)
+  messagePermission      PrivacyVisibility @default(EVERYONE)
+  invitePermission       PrivacyVisibility @default(EVERYONE)
+  forwardPermission      PrivacyVisibility @default(EVERYONE)
+  readReceipts           Boolean           @default(true)
+  typingIndicators       Boolean           @default(true)
+  discoverByUsername     Boolean           @default(true)
+  createdAt              DateTime          @default(now())
+  updatedAt              DateTime          @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Chat {
+  id          String   @id @default(cuid())
+  type        ChatType
+  title       String?
+  avatarUrl   String?
+  description       String?
+  username          String?  @unique
+  inviteLink        String?
+  isPublic          Boolean  @default(false)
+  signMessages      Boolean  @default(false)
+  reactionsEnabled  Boolean  @default(true)
+  slowModeSeconds   Int      @default(0)
+  isOfficial        Boolean  @default(false)
+  isDeleted         Boolean  @default(false)
+  deletedAt         DateTime?
+  deletedById       String?
+  deletedReason     String?
+  createdById       String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  createdBy User?        @relation("CreatedChats", fields: [createdById], references: [id], onDelete: SetNull)
+  members   ChatMember[]
+  messages  Message[]
+
+  @@index([type])
+  @@index([isDeleted])
+  @@index([isOfficial])
+  @@index([username])
+  @@index([updatedAt])
+}
+
+model ChatMember {
+  id                String   @id @default(cuid())
+  chatId            String
+  userId            String
+  role              String   @default("MEMBER")
+  nickname          String?
+  canPostMessages   Boolean  @default(false)
+  canEditMessages   Boolean  @default(false)
+  canDeleteMessages Boolean  @default(false)
+  canInviteUsers    Boolean  @default(false)
+  canPinMessages    Boolean  @default(false)
+  canManageChat     Boolean  @default(false)
+  isArchived        Boolean  @default(false)
+  isPinned          Boolean  @default(false)
+  isMuted           Boolean  @default(false)
+  lastReadMessageId String?
+  joinedAt          DateTime @default(now())
+  leftAt            DateTime?
+
+  chat Chat @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([chatId, userId])
+  @@index([userId])
+  @@index([chatId])
+}
+
+model Message {
+  id                 String        @id @default(cuid())
+  chatId             String
+  senderId           String
+  replyToId          String?
+  forwardedFromId    String?
+  type               MessageType   @default(TEXT)
+  content            String?
+  status             MessageStatus @default(SENT)
+  isEdited           Boolean       @default(false)
+  deletedForEveryone Boolean       @default(false)
+  pinned             Boolean       @default(false)
+  sentAsSystem       Boolean       @default(false)
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+
+  chat          Chat      @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  sender        User      @relation("SentMessages", fields: [senderId], references: [id], onDelete: Cascade)
+  replyTo       Message?  @relation("MessageReplies", fields: [replyToId], references: [id], onDelete: SetNull)
+  replies       Message[] @relation("MessageReplies")
+  forwardedFrom Message?  @relation("ForwardedMessages", fields: [forwardedFromId], references: [id], onDelete: SetNull)
+  forwards      Message[] @relation("ForwardedMessages")
+
+  attachments Attachment[]
+  reactions   MessageReaction[]
+  receipts    ReadReceipt[]
+  deletions   MessageDeletion[]
+
+  @@index([chatId, createdAt])
+  @@index([senderId])
+  @@index([replyToId])
+  @@index([forwardedFromId])
+}
+
+model Attachment {
+  id           String         @id @default(cuid())
+  messageId    String?
+  type         AttachmentType
+  url          String
+  originalName String
+  mimeType     String
+  size         Int
+  duration     Float?
+  width        Int?
+  height       Int?
+  waveform     String?
+  createdAt    DateTime       @default(now())
+
+  message Message? @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@index([messageId])
+  @@index([type])
+}
+
+model Contact {
+  id        String   @id @default(cuid())
+  ownerId   String
+  contactId String
+  createdAt DateTime @default(now())
+
+  owner   User @relation("ContactsOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  contact User @relation("ContactsUser", fields: [contactId], references: [id], onDelete: Cascade)
+
+  @@unique([ownerId, contactId])
+  @@index([contactId])
+}
+
+model BlockedUser {
+  id        String   @id @default(cuid())
+  ownerId   String
+  blockedId String
+  createdAt DateTime @default(now())
+
+  owner   User @relation("BlocksOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  blocked User @relation("BlocksUser", fields: [blockedId], references: [id], onDelete: Cascade)
+
+  @@unique([ownerId, blockedId])
+  @@index([blockedId])
+}
+
+model MessageReaction {
+  id        String   @id @default(cuid())
+  messageId String
+  userId    String
+  reaction  String
+  createdAt DateTime @default(now())
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId, reaction])
+  @@index([messageId])
+}
+
+model ReadReceipt {
+  id        String   @id @default(cuid())
+  messageId String
+  userId    String
+  readAt    DateTime @default(now())
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId])
+  @@index([messageId])
+  @@index([userId])
+}
+
+model MessageDeletion {
+  id        String   @id @default(cuid())
+  messageId String
+  userId    String
+  deletedAt DateTime @default(now())
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId])
+  @@index([userId])
+}
+
+
+model ServiceCode {
+  id        String   @id @default(cuid())
+  userId    String
+  code      String
+  purpose   String   @default("VERIFY")
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, code])
+  @@index([expiresAt])
+}
+
+model AccountAppeal {
+  id           String   @id @default(cuid())
+  userId       String?
+  username     String?
+  displayName  String?
+  email        String?
+  reason       String?
+  message      String
+  status       String   @default("OPEN")
+  adminNote    String?
+  resolvedAt   DateTime?
+  resolvedById String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  user       User? @relation("AccountAppeals", fields: [userId], references: [id], onDelete: SetNull)
+  resolvedBy User? @relation("ResolvedAccountAppeals", fields: [resolvedById], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([status])
+  @@index([createdAt])
+}
